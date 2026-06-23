@@ -1605,6 +1605,87 @@ textarea:focus-visible {
   color: #ffffff;
 }
 
+.auth-page {
+  display: grid;
+  min-height: 100dvh;
+  place-items: center;
+  padding: 24px;
+  background: var(--bg);
+}
+
+.auth-card {
+  display: grid;
+  width: min(420px, 100%);
+  gap: 14px;
+  padding: 24px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--panel);
+  box-shadow: var(--shadow);
+}
+
+.auth-card h1 {
+  margin: 0;
+  color: var(--text);
+  font-size: 22px;
+}
+
+.auth-copy {
+  margin: 0;
+  color: var(--muted);
+  font-size: 14px;
+}
+
+.auth-card label {
+  display: grid;
+  gap: 6px;
+  color: var(--muted);
+  font-weight: 650;
+}
+
+.auth-card input {
+  height: 40px;
+  padding: 0 12px;
+  border: 1px solid #dbe4ea;
+  border-radius: 8px;
+  background: #ffffff;
+  color: var(--text);
+}
+
+.auth-card button,
+.org-list button {
+  min-height: 40px;
+  border: 0;
+  border-radius: 8px;
+  background: var(--primary);
+  color: #ffffff;
+  font-weight: 760;
+}
+
+.auth-card button:disabled {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+
+.captcha-image {
+  width: max-content;
+  height: 44px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+
+.auth-error {
+  margin: 0;
+  color: var(--danger);
+  font-size: 13px;
+  font-weight: 650;
+}
+
+.org-list {
+  display: grid;
+  gap: 10px;
+}
+
 .sr-only {
   position: absolute;
   width: 1px;
