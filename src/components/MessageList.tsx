@@ -19,7 +19,7 @@ import {
   stripInlineToolCallsFromText,
   stripTraceMetadataFromText,
 } from "../api/agentApi";
-import type { AssistantTrace, ChatMessage } from "../types";
+import type { AssistantTrace, ChatMessage, MessageStatus, TraceStatus } from "../types";
 
 interface MessageListProps {
   messages: ChatMessage[];
@@ -72,6 +72,7 @@ export function MessageList({ messages, onSuggestion }: MessageListProps) {
         const displayContent = formatDisplayMessageContent(message);
         const displayTraces = getDisplayTraces(message);
         const finalContent = getFinalDisplayContent(message, displayContent, displayTraces);
+        const statusLabel = getMessageStatusLabel(message.status);
         const canShowActions = message.role === "assistant" && Boolean(finalContent) && isAssistantMessageComplete(message);
 
         return (
@@ -86,7 +87,7 @@ export function MessageList({ messages, onSuggestion }: MessageListProps) {
                   )}
                   <MessageContent message={message} content={finalContent} />
                   {message.role === "assistant" && Boolean(message.files?.length) && <MessageFiles files={message.files || []} />}
-                  {message.status && <span className="message-status">{message.status}</span>}
+                  {statusLabel && <span className="message-status">{statusLabel}</span>}
                   {canShowActions && (
                     <div className="message-actions" aria-label="消息操作">
                       <button type="button" aria-label="点赞" title="点赞">
@@ -230,7 +231,7 @@ function TraceCard({ trace, autoOpen }: { trace: AssistantTrace; autoOpen: boole
             <Icon />
           </span>
           <span>{title}</span>
-          {trace.status && <em>{trace.status}</em>}
+          {trace.status && <em>{getTraceStatusLabel(trace.status)}</em>}
         </span>
         <ChevronDown className="trace-chevron" aria-hidden="true" />
       </button>
@@ -579,15 +580,50 @@ function isMarkdownTableLine(line: string) {
 }
 
 function isProcessActive(message: ChatMessage) {
-  return message.status === "思考中" || Boolean(message.traces?.some((trace) => trace.status === "进行中"));
+  return (
+    message.status === "pending" ||
+    message.status === "streaming" ||
+    Boolean(message.traces?.some((trace) => trace.status === "running"))
+  );
 }
 
 function isAssistantMessageComplete(message: ChatMessage) {
-  return !message.status && !isProcessActive(message);
+  return (
+    !isProcessActive(message) &&
+    (!message.status || message.status === "completed")
+  );
 }
 
 function isTraceActive(trace: AssistantTrace) {
-  return trace.status === "进行中";
+  return trace.status === "running";
+}
+
+function getMessageStatusLabel(status: MessageStatus | undefined) {
+  switch (status) {
+    case "pending":
+      return "思考中";
+    case "streaming":
+      return "生成中";
+    case "incomplete":
+      return "未返回最终回答";
+    case "cancelled":
+      return "已取消";
+    case "failed":
+      return "请求失败";
+    default:
+      return "";
+  }
+}
+
+function getTraceStatusLabel(status: TraceStatus) {
+  switch (status) {
+    case "running":
+      return "进行中";
+    case "completed":
+      return "已完成";
+    case "failed":
+      return "失败";
+  }
 }
 
 function sortTraceByOrder(left: AssistantTrace, right: AssistantTrace) {

@@ -1,5 +1,11 @@
 import { DEFAULT_AGENT_ID } from "../config/agents";
-import type { AssistantTrace, AssistantTraceType, ChatMessage, UploadedFile } from "../types";
+import type {
+  AssistantTrace,
+  AssistantTraceType,
+  ChatMessage,
+  TraceStatus,
+  UploadedFile,
+} from "../types";
 
 export { DEFAULT_AGENT_ID };
 
@@ -566,17 +572,25 @@ function getTraceLabel(type: AssistantTraceType) {
   }
 }
 
-function getTraceStatus(value: unknown) {
-  if (typeof value === "string") return value;
-  if (typeof value !== "number") return "";
+function getTraceStatus(value: unknown): TraceStatus | undefined {
+  if (typeof value === "string") {
+    if (value === "running" || value === "进行中") return "running";
+    if (value === "completed" || value === "已完成") return "completed";
+    if (value === "failed" || value === "失败") return "failed";
+
+    const numeric = Number(value);
+    return Number.isFinite(numeric) ? getTraceStatus(numeric) : undefined;
+  }
+
+  if (typeof value !== "number") return undefined;
   switch (value) {
     case 1:
-      return "进行中";
+      return "running";
     case 2:
     case 3:
-      return "已完成";
+      return "completed";
     default:
-      return "";
+      return undefined;
   }
 }
 

@@ -4,6 +4,7 @@ import { persist } from "zustand/middleware";
 import { generateId } from "../api/agentApi";
 import { DEFAULT_AGENT_ID } from "../config/agents";
 import type { ChatMessage, Conversation } from "../types";
+import { migratePersistedChatState } from "./chatPersistence";
 
 interface ChatState {
   conversations: Conversation[];
@@ -16,6 +17,7 @@ interface ChatState {
   setActiveAgent: (agentId: string) => void;
   addMessage: (conversationId: string, message: ChatMessage) => void;
   updateMessage: (conversationId: string, messageId: string, patch: Partial<ChatMessage>) => void;
+  removeMessage: (conversationId: string, messageId: string) => void;
 }
 
 function createConversationDraft(title = "新对话", agentId = DEFAULT_AGENT_ID): Conversation {
@@ -117,9 +119,26 @@ export const useChatStore = create<ChatState>()(
           ),
         }));
       },
+      removeMessage: (conversationId, messageId) => {
+        set((state) => ({
+          conversations: state.conversations.map((conversation) =>
+            conversation.id === conversationId
+              ? {
+                  ...conversation,
+                  messages: conversation.messages.filter(
+                    (message) => message.id !== messageId,
+                  ),
+                  updatedAt: new Date().toISOString(),
+                }
+              : conversation,
+          ),
+        }));
+      },
     }),
     {
       name: "wanwu-agent-chat-store",
+      version: 1,
+      migrate: (persistedState) => migratePersistedChatState(persistedState) as ChatState,
       partialize: (state) => ({
         conversations: state.conversations,
         currentId: state.currentId,

@@ -13,6 +13,7 @@ export const CREATIVE_DESIGN_PROMPT = "请基于上传图片生成文创设计�
 
 interface CreativeWorkspaceProps {
   activeAgentId?: string;
+  error?: string;
   files: UploadedFile[];
   isStreaming: boolean;
   messages: ChatMessage[];
@@ -24,6 +25,7 @@ interface CreativeWorkspaceProps {
 
 export function CreativeWorkspace({
   activeAgentId = CREATIVE_AGENT_ID,
+  error,
   files,
   isStreaming,
   messages,
@@ -50,6 +52,11 @@ export function CreativeWorkspace({
     <section className="creative-workspace" aria-label="文创生成工作台">
       <div className="creative-toolbar">
         <AgentSelector agents={AGENTS} activeAgentId={activeAgentId} onChange={onAgentChange || (() => undefined)} />
+        {error && (
+          <p className="creative-error" role="alert">
+            {error}
+          </p>
+        )}
       </div>
 
       <div className="creative-board">

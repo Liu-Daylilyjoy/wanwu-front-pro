@@ -24,13 +24,14 @@ export interface UploadedFile {
 }
 
 export type AssistantTraceType = "subAgent" | "knowledge" | "tool" | "skill" | "think" | "unknown";
+export type TraceStatus = "running" | "completed" | "failed";
 
 export interface AssistantTrace {
   id: string;
   type: AssistantTraceType;
   label: string;
   content: string;
-  status?: string;
+  status?: TraceStatus;
   order?: number;
   parentId?: string;
 }
@@ -42,13 +43,21 @@ export type MessageContent =
       | { type: "binary"; mimeType: string; url: string; fileName: string }
     >;
 
+export type MessageStatus =
+  | "pending"
+  | "streaming"
+  | "completed"
+  | "incomplete"
+  | "cancelled"
+  | "failed";
+
 export interface ChatMessage {
   id: string;
   role: "user" | "assistant";
   content: MessageContent;
   files?: UploadedFile[];
   traces?: AssistantTrace[];
-  status?: string;
+  status?: MessageStatus;
 }
 
 export interface Conversation {

@@ -24,6 +24,20 @@ afterEach(() => {
 });
 
 describe("Composer", () => {
+  it("renders a turn validation message near the composer", () => {
+    const { container } = render(
+      <Composer
+        {...defaultProps}
+        activeAgentId={DEFAULT_AGENT_ID}
+        error="文件尚未上传完成"
+      />,
+    );
+
+    expect(container.querySelector(".composer-error")).toHaveTextContent(
+      "文件尚未上传完成",
+    );
+  });
+
   it("accepts document files for the default knowledge agent", () => {
     const { container } = render(<Composer {...defaultProps} activeAgentId={DEFAULT_AGENT_ID} />);
     const input = container.querySelector('input[type="file"]');

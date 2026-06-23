@@ -1,26 +1,23 @@
 import { type FormEvent, useMemo, useRef, useState } from "react";
 
-import {
-  buildUserMessage,
-  createWanwuClient,
-  extractGeneratedFiles,
-  extractAssistantTrace,
-  extractInlineToolCallTracesFromText,
-  generateId,
-  hasInlineToolCallText,
-  isUploadedFileReady,
-  stripInlineToolCallsFromText,
-} from "./api/agentApi";
+import { createWanwuClient, generateId } from "./api/agentApi";
+import { createWanwuTurnAdapter } from "./api/wanwuTurnAdapter";
+import { createAssistantTurn } from "./chat/assistantTurn";
 import { ChatHeader } from "./components/ChatHeader";
 import { Composer } from "./components/Composer";
 import { CreativeWorkspace } from "./components/CreativeWorkspace";
 import { MessageList } from "./components/MessageList";
 import { Sidebar } from "./components/Sidebar";
 import { AGENTS, CREATIVE_AGENT_ID } from "./config/agents";
+import { createChatConversationAdapter } from "./store/chatConversationAdapter";
 import { useChatStore } from "./store/useChatStore";
-import type { AssistantTrace, ChatMessage, UploadedFile } from "./types";
+import type { UploadedFile } from "./types";
 
 const wanwuClient = createWanwuClient();
+const assistantTurn = createAssistantTurn({
+  conversation: createChatConversationAdapter(),
+  remote: createWanwuTurnAdapter(wanwuClient),
+});
 
 type DialogState = { type: "rename" } | { type: "delete" } | null;
 
@@ -29,13 +26,11 @@ export function App() {
     conversations,
     currentId,
     activeAgentId,
-    addMessage,
     createConversation,
     deleteConversation,
     renameConversation,
     selectConversation,
     setActiveAgent,
-    updateMessage,
   } = useChatStore();
 
   const [input, setInput] = useState("");
@@ -44,7 +39,8 @@ export function App() {
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
   const [dialog, setDialog] = useState<DialogState>(null);
   const [draftTitle, setDraftTitle] = useState("");
-  const abortRef = useRef<AbortController | null>(null);
+  const [turnError, setTurnError] = useState("");
+  const activeConversationIdRef = useRef("");
 
   const current = useMemo(
     () => conversations.find((conversation) => conversation.id === currentId) || conversations[0],
@@ -75,6 +71,9 @@ export function App() {
     if (dialog.type === "rename") {
       renameConversation(current.id, draftTitle);
     } else {
+      if (activeConversationIdRef.current === current.id) {
+        assistantTurn.cancel();
+      }
       deleteConversation(current.id);
     }
 
@@ -82,6 +81,7 @@ export function App() {
   }
 
   async function handleFileSelect(nextFiles: File[]) {
+    setTurnError("");
     for (const file of nextFiles) {
       const pending: UploadedFile = {
         id: generateId("file"),
@@ -126,134 +126,65 @@ export function App() {
   }
 
   async function handleCreativeFileSelect(nextFiles: File[]) {
+    setTurnError("");
     setFiles([]);
     await handleFileSelect(nextFiles.slice(0, 1));
   }
 
   async function handleSend(promptOverride?: string) {
     if (isStreaming) {
-      abortRef.current?.abort();
+      assistantTurn.cancel();
       return;
     }
 
     const prompt = (promptOverride ?? input).trim();
     if (!prompt && !files.length) return;
 
-    const conversation = current || createConversation(prompt.slice(0, 24) || "新对话", activeAgentId);
-    if (files.some((file) => !isUploadedFileReady(file))) {
-      addMessage(conversation.id, {
-        id: generateId(),
-        role: "assistant",
-        content: "文件还没有上传成功。请等待上传完成，或移除失败文件后再发送。",
-        status: "上传未完成",
-      });
+    if (activeAgent.status !== "ready") {
+      setTurnError(`「${activeAgent.name}」暂未接入后端能力。`);
       return;
     }
 
-    if (files.filter(isUploadedFileReady).length > 1) {
-      addMessage(conversation.id, {
-        id: generateId(),
-        role: "assistant",
-        content: "当前对话接口一次仅支持 1 个文件。请保留一个文件后再发送。",
-        status: "文件过多",
-      });
-      return;
-    }
-
+    const conversation =
+      current ||
+      createConversation(prompt.slice(0, 24) || "新对话", activeAgentId);
     const outgoingFiles = files.map((file) => ({ ...file }));
-    const userMessage = buildUserMessage(prompt, outgoingFiles);
-    userMessage.files = outgoingFiles;
-    addMessage(conversation.id, userMessage);
-
-    if (conversation.messages.length === 0 && prompt) {
-      renameConversation(conversation.id, prompt.slice(0, 24));
-    }
-
+    const previousInput = input;
+    const previousFiles = files;
+    const shouldRename = conversation.messages.length === 0 && Boolean(prompt);
+    setTurnError("");
     setInput("");
     if (activeAgent.id !== CREATIVE_AGENT_ID) {
       setFiles([]);
     }
-
-    if (activeAgent.status !== "ready") {
-      addMessage(conversation.id, {
-        id: generateId(),
-        role: "assistant",
-        content: `「${activeAgent.name}」暂未接入后端能力。`,
-        status: "占位",
-      });
-      return;
-    }
-
-    const assistantMessage: ChatMessage = {
-      id: generateId(),
-      role: "assistant",
-      content: "",
-      status: "思考中",
-    };
-    addMessage(conversation.id, assistantMessage);
-
-    const abortController = new AbortController();
-    abortRef.current = abortController;
     setIsStreaming(true);
+    activeConversationIdRef.current = conversation.id;
 
     try {
-      await wanwuClient.sendMessage({
+      const result = await assistantTurn.run({
+        conversationId: conversation.id,
         agentId: activeAgent.id,
         prompt,
-        files: outgoingFiles,
-        signal: abortController.signal,
-        onEvent(event) {
-          if (hasInlineToolCallText(readAssistantEventText(event))) {
-            assistantMessage.content = "";
-          }
-
-          const generatedFiles = extractGeneratedFiles(event, `generated-${assistantMessage.id}`);
-          if (generatedFiles.length) {
-            assistantMessage.files = mergeMessageFiles(assistantMessage.files || [], generatedFiles);
-          }
-
-          const trace = extractAssistantTrace(event);
-          if (trace) {
-            assistantMessage.traces = mergeAssistantTrace(assistantMessage.traces || [], trace);
-          }
-
-          if (generatedFiles.length || trace) {
-            updateMessage(conversation.id, assistantMessage.id, { ...assistantMessage });
-          }
-        },
-        onDelta(delta) {
-          assistantMessage.content += delta;
-          assistantMessage.status = "生成中";
-          updateMessage(conversation.id, assistantMessage.id, { ...assistantMessage });
-        },
+        attachments: outgoingFiles,
       });
 
-      normalizeAssistantInlineToolCalls(assistantMessage);
-      if (!hasAssistantOutput(assistantMessage) && !abortController.signal.aborted) {
-        assistantMessage.status = "补全回答中";
-        updateMessage(conversation.id, assistantMessage.id, { ...assistantMessage });
-
-        await fillFallbackAssistantContent({
-          agentId: activeAgent.id,
-          prompt,
-          files: outgoingFiles,
-          message: assistantMessage,
-          signal: abortController.signal,
-        });
-        normalizeAssistantInlineToolCalls(assistantMessage);
+      if (result.status === "rejected") {
+        setTurnError(result.error);
+        setInput(previousInput);
+        if (activeAgent.id !== CREATIVE_AGENT_ID) {
+          setFiles(previousFiles);
+        }
+        return;
       }
 
-      if (!hasAssistantOutput(assistantMessage)) {
-        assistantMessage.content = "智能体已完成思考或工具调用，但本次接口没有返回最终回答。请稍后重试，或联系后端检查该智能体的工具执行配置。";
+      if (shouldRename) {
+        renameConversation(conversation.id, prompt.slice(0, 24));
       }
-      assistantMessage.status = "";
-    } catch (error) {
-      assistantMessage.content = error instanceof Error ? error.message : "请求失败";
-      assistantMessage.status = "请求失败";
     } finally {
       setIsStreaming(false);
-      abortRef.current = null;
-      updateMessage(conversation.id, assistantMessage.id, { ...assistantMessage });
+      if (activeConversationIdRef.current === conversation.id) {
+        activeConversationIdRef.current = "";
+      }
     }
   }
 
@@ -276,26 +207,49 @@ export function App() {
         {activeAgent.id === CREATIVE_AGENT_ID ? (
           <CreativeWorkspace
             activeAgentId={activeAgentId}
+            error={turnError}
             files={files}
             isStreaming={isStreaming}
             messages={current?.messages || []}
             onAction={handleSend}
-            onAgentChange={setActiveAgent}
+            onAgentChange={(agentId) => {
+              setTurnError("");
+              setActiveAgent(agentId);
+            }}
             onFileSelect={handleCreativeFileSelect}
-            onRemoveFile={(file) => setFiles((items) => items.filter((item) => item !== file))}
+            onRemoveFile={(file) => {
+              setTurnError("");
+              setFiles((items) => items.filter((item) => item !== file));
+            }}
           />
         ) : (
           <>
-            <MessageList messages={current?.messages || []} onSuggestion={setInput} />
+            <MessageList
+              messages={current?.messages || []}
+              onSuggestion={(value) => {
+                setTurnError("");
+                setInput(value);
+              }}
+            />
             <Composer
               value={input}
               activeAgentId={activeAgentId}
+              error={turnError}
               files={files}
               isStreaming={isStreaming}
-              onAgentChange={setActiveAgent}
-              onChange={setInput}
+              onAgentChange={(agentId) => {
+                setTurnError("");
+                setActiveAgent(agentId);
+              }}
+              onChange={(value) => {
+                setTurnError("");
+                setInput(value);
+              }}
               onFileSelect={handleFileSelect}
-              onRemoveFile={(file) => setFiles((items) => items.filter((item) => item !== file))}
+              onRemoveFile={(file) => {
+                setTurnError("");
+                setFiles((items) => items.filter((item) => item !== file));
+              }}
               onSend={handleSend}
             />
           </>
@@ -339,135 +293,4 @@ export function App() {
       )}
     </div>
   );
-}
-
-function mergeAssistantTrace(traces: AssistantTrace[], next: AssistantTrace) {
-  const index = traces.findIndex((trace) => trace.id === next.id);
-  if (index === -1) {
-    return [...traces, next].sort(sortTraceByOrder);
-  }
-
-  const merged = traces.map((trace, currentIndex) =>
-    currentIndex === index
-      ? {
-          ...trace,
-          id: next.id,
-          type: next.type,
-          label: next.label || trace.label,
-          content: mergeTraceContent(trace.content, next.content),
-          status: next.status || trace.status,
-          order: next.order ?? trace.order,
-          parentId: next.parentId ?? trace.parentId,
-        }
-      : trace,
-  );
-  return merged.sort(sortTraceByOrder);
-}
-
-function normalizeAssistantInlineToolCalls(message: ChatMessage) {
-  if (typeof message.content !== "string") return;
-
-  const inlineTraces = extractInlineToolCallTracesFromText(message.content, {
-    idPrefix: `tool-inline-${message.id}`,
-  });
-  if (inlineTraces.length) {
-    message.traces = inlineTraces.reduce(
-      (traces, trace) => mergeAssistantTrace(traces, trace),
-      message.traces || [],
-    );
-  }
-
-  message.content = stripInlineToolCallsFromText(message.content);
-}
-
-async function fillFallbackAssistantContent({
-  agentId,
-  prompt,
-  files,
-  message,
-  signal,
-}: {
-  agentId: string;
-  prompt: string;
-  files: UploadedFile[];
-  message: ChatMessage;
-  signal: AbortSignal;
-}) {
-  let fallbackContent = "";
-  let fallbackContainedToolCall = false;
-
-  try {
-    await wanwuClient.sendMessage({
-      agentId,
-      prompt,
-      files,
-      stream: false,
-      signal,
-      onDelta(delta) {
-        fallbackContent += delta;
-      },
-      onEvent(event) {
-        const generatedFiles = extractGeneratedFiles(event, `generated-${message.id}`);
-        if (generatedFiles.length) {
-          message.files = mergeMessageFiles(message.files || [], generatedFiles);
-        }
-        fallbackContainedToolCall ||= hasInlineToolCallText(readAssistantEventText(event));
-      },
-    });
-  } catch {
-    return;
-  }
-
-  if (fallbackContent.trim() && !fallbackContainedToolCall) {
-    message.content = fallbackContent;
-  }
-}
-
-function readAssistantEventText(event: unknown) {
-  if (!event || typeof event !== "object") return "";
-  const data = event as Record<string, unknown>;
-  const value = data.response ?? data.delta ?? data.output ?? data.answer ?? data.content;
-  return typeof value === "string" ? value : "";
-}
-
-function getAssistantTextContent(message: ChatMessage) {
-  if (typeof message.content === "string") return message.content;
-
-  return message.content
-    .filter((part): part is { type: "text"; text: string } => part.type === "text")
-    .map((part) => part.text)
-    .join("\n");
-}
-
-function hasAssistantOutput(message: ChatMessage) {
-  return getAssistantTextContent(message).trim().length > 0 || Boolean(message.files?.length);
-}
-
-function mergeMessageFiles(current: UploadedFile[], next: UploadedFile[]) {
-  const seen = new Set(current.map(getMessageFileKey));
-  const merged = [...current];
-
-  next.forEach((file) => {
-    const key = getMessageFileKey(file);
-    if (seen.has(key)) return;
-    seen.add(key);
-    merged.push(file);
-  });
-
-  return merged;
-}
-
-function getMessageFileKey(file: UploadedFile) {
-  return file.url || file.displayUrl || file.fileId || file.id || file.fileName;
-}
-
-function mergeTraceContent(current: string, next: string) {
-  if (!next) return current;
-  if (!current || next.startsWith(current)) return next;
-  if (current.endsWith(next)) return current;
-  return `${current}${next}`;
-}
-
-function sortTraceByOrder(left: AssistantTrace, right: AssistantTrace) {
-  return (left.order ?? Number.MAX_SAFE_INTEGER) - (right.order ?? Number.MAX_SAFE_INTEGER);
 }

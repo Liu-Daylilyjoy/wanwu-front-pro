@@ -34,7 +34,7 @@ describe("MessageList", () => {
             type: "tool",
             label: "tool search_strategy",
             content: "result one",
-            status: "done",
+            status: "completed",
             order: 1,
           },
           {
@@ -42,7 +42,7 @@ describe("MessageList", () => {
             type: "tool",
             label: "tool query_weather",
             content: "result two",
-            status: "done",
+            status: "completed",
             order: 2,
           },
         ],
@@ -74,7 +74,7 @@ describe("MessageList", () => {
             type: "think",
             label: "thinking",
             content: "param: `keyword`\nresult: **ok**",
-            status: "done",
+            status: "completed",
             order: 1,
           },
         ],
@@ -104,7 +104,7 @@ describe("MessageList", () => {
               input: { category: "景点", location: "敦煌", limit: 10 },
               output: { code: 0, data: { results: [{ name: "莫高窟", rating: 4.9 }] } },
             }),
-            status: "done",
+            status: "completed",
             order: 1,
           },
         ],
@@ -115,7 +115,7 @@ describe("MessageList", () => {
     const summary = screen.getByRole("button", { name: /tourism_poi_search/ });
 
     expect(summary).toHaveTextContent("tourism_poi_search");
-    expect(summary).toHaveTextContent("done");
+    expect(summary).toHaveTextContent("已完成");
     fireEvent.click(summary);
 
     expect(container.querySelector(".tool-trace-panel")).toBeInTheDocument();
@@ -139,7 +139,7 @@ describe("MessageList", () => {
             label: "thinking",
             content:
               'analyzing\n{\n  "profile": "/v1/static/icon/agent-thinking-default-icon.png",\n  "timeCost": "383ms",\n  "errMessage": ""\n}',
-            status: "done",
+            status: "completed",
             order: 1,
           },
         ],
@@ -295,7 +295,7 @@ describe("MessageList", () => {
         id: "assistant_1",
         role: "assistant",
         content: "partial answer",
-        status: "生成中",
+        status: "streaming",
       },
     ];
 
@@ -311,12 +311,31 @@ describe("MessageList", () => {
         id: "assistant_1",
         role: "assistant",
         content: "final answer",
+        status: "completed",
       },
     ];
 
     const { container } = render(<MessageList messages={messages} onSuggestion={vi.fn()} />);
 
     expect(container.querySelector(".message-actions")).toBeInTheDocument();
+  });
+
+  it("hides assistant actions after a response fails", () => {
+    const messages: ChatMessage[] = [
+      {
+        id: "assistant_1",
+        role: "assistant",
+        content: "request failed",
+        status: "failed",
+      },
+    ];
+
+    const { container } = render(
+      <MessageList messages={messages} onSuggestion={vi.fn()} />,
+    );
+
+    expect(container.querySelector(".message-actions")).not.toBeInTheDocument();
+    expect(screen.getByText("请求失败")).toBeInTheDocument();
   });
 
   it("renders uploaded user documents as a separate file card before the text bubble", () => {
@@ -425,7 +444,7 @@ describe("MessageList", () => {
             type: "think",
             label: "thinking",
             content: "### Tool result\\n- param: `keyword`\\n- **result**: ok",
-            status: "done",
+            status: "completed",
             order: 1,
           },
         ],
@@ -453,7 +472,7 @@ describe("MessageList", () => {
             type: "think",
             label: "thinking",
             content: "Rules:1.first item2.second item",
-            status: "done",
+            status: "completed",
             order: 1,
           },
         ],

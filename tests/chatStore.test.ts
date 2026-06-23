@@ -40,4 +40,25 @@ describe("useChatStore", () => {
       { id: "msg_1", role: "user", content: "你好" },
     ]);
   });
+
+  it("removes only the targeted message", () => {
+    const conversation = useChatStore.getState().createConversation("新对话");
+    useChatStore.getState().addMessage(conversation.id, {
+      id: "msg_1",
+      role: "user",
+      content: "hello",
+    });
+    useChatStore.getState().addMessage(conversation.id, {
+      id: "msg_2",
+      role: "assistant",
+      content: "",
+      status: "pending",
+    });
+
+    useChatStore.getState().removeMessage(conversation.id, "msg_2");
+
+    expect(useChatStore.getState().conversations[0].messages).toEqual([
+      { id: "msg_1", role: "user", content: "hello" },
+    ]);
+  });
 });

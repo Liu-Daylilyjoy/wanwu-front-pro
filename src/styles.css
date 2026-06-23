@@ -334,6 +334,14 @@ h3 {
   padding: 0;
 }
 
+.composer-error,
+.creative-error {
+  margin: 4px 0 8px;
+  color: #b42318;
+  font-size: 12px;
+  font-weight: 650;
+}
+
 .creative-board {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);

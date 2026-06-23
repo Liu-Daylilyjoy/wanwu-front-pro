@@ -44,6 +44,23 @@ const messages: ChatMessage[] = [
 ];
 
 describe("CreativeWorkspace", () => {
+  it("renders a turn validation message in the workspace", () => {
+    render(
+      <CreativeWorkspace
+        error="请先上传图片"
+        files={[]}
+        isStreaming={false}
+        messages={[]}
+        onAction={vi.fn()}
+        onFileSelect={vi.fn()}
+        onRemoveFile={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByText("请先上传图片")).toBeInTheDocument();
+    expect(screen.getByText("请先上传图片").closest(".creative-toolbar")).toBeInTheDocument();
+  });
+
   it("renders an image workspace with action buttons and no text input", () => {
     const onAction = vi.fn();
 

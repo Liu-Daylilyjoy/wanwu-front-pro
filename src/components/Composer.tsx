@@ -8,6 +8,7 @@ import { AgentSelector } from "./AgentSelector";
 interface ComposerProps {
   value: string;
   activeAgentId: string;
+  error?: string;
   files: UploadedFile[];
   isStreaming: boolean;
   onAgentChange: (agentId: string) => void;
@@ -20,6 +21,7 @@ interface ComposerProps {
 export function Composer({
   value,
   activeAgentId,
+  error,
   files,
   isStreaming,
   onAgentChange,
@@ -36,6 +38,11 @@ export function Composer({
   return (
     <section className="composer-panel" aria-label="消息输入">
       <AgentSelector agents={AGENTS} activeAgentId={activeAgentId} onChange={onAgentChange} />
+      {error && (
+        <p className="composer-error" role="alert">
+          {error}
+        </p>
+      )}
       <div className="file-strip" aria-live="polite">
         {files.map((file) => (
           <div className={`file-chip ${file.error ? "is-error" : ""}`} key={file.id || file.displayUrl}>

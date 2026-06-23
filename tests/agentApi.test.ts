@@ -363,7 +363,7 @@ describe("agentApi", () => {
       expect.objectContaining({
         type: "tool",
         label: "工具 tourism_scenic_spot_search",
-        status: "已完成",
+        status: "completed",
         order: 3,
       }),
     );
@@ -396,7 +396,7 @@ describe("agentApi", () => {
       expect.objectContaining({
         type: "tool",
         label: "工具 travel_api-search_scenery",
-        status: "已完成",
+        status: "completed",
         order: 4,
       }),
     );
@@ -455,7 +455,7 @@ describe("agentApi", () => {
       type: "think",
       label: "智能体思考",
       content: "正在分析问题",
-      status: "进行中",
+      status: "running",
       order: 2,
       parentId: "parent_1",
     });
