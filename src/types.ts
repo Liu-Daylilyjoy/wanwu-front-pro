@@ -67,4 +67,6 @@ export interface Conversation {
   messages: ChatMessage[];
   createdAt: string;
   updatedAt: string;
+  isDraft?: boolean;
+  isDetailLoaded?: boolean;
 }
