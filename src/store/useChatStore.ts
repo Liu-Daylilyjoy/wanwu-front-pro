@@ -10,6 +10,13 @@ interface ChatState {
   conversations: Conversation[];
   currentId: string;
   activeAgentId: string;
+  isLoadingConversations: boolean;
+  loadError: string;
+  setConversations: (conversations: Conversation[]) => void;
+  createDraftConversation: (agentId?: string) => Conversation;
+  promoteDraftConversation: (draftId: string, conversation: Conversation) => void;
+  setConversationMessages: (conversationId: string, messages: ChatMessage[]) => void;
+  clearChatProjection: () => void;
   createConversation: (title?: string, agentId?: string) => Conversation;
   selectConversation: (id: string) => void;
   renameConversation: (id: string, title: string) => void;
@@ -35,9 +42,73 @@ function createConversationDraft(title = "新对话", agentId = DEFAULT_AGENT_ID
 export const useChatStore = create<ChatState>()(
   persist(
     (set, get) => ({
-      conversations: [createConversationDraft("文旅知识问答")],
+      conversations: [],
       currentId: "",
       activeAgentId: DEFAULT_AGENT_ID,
+      isLoadingConversations: false,
+      loadError: "",
+      setConversations: (conversations) => {
+        set((state) => {
+          const currentStillExists = conversations.some(
+            (conversation) => conversation.id === state.currentId,
+          );
+          const currentId = currentStillExists
+            ? state.currentId
+            : conversations[0]?.id || "";
+          const activeConversation = conversations.find(
+            (conversation) => conversation.id === currentId,
+          );
+
+          return {
+            conversations,
+            currentId,
+            activeAgentId: activeConversation?.agentId || state.activeAgentId,
+            isLoadingConversations: false,
+            loadError: "",
+          };
+        });
+      },
+      createDraftConversation: (agentId = get().activeAgentId) => {
+        const conversation = createConversationDraft("新对话", agentId);
+        conversation.isDraft = true;
+        set((state) => ({
+          conversations: [conversation, ...state.conversations],
+          currentId: conversation.id,
+          activeAgentId: agentId,
+        }));
+        return conversation;
+      },
+      promoteDraftConversation: (draftId, conversation) => {
+        set((state) => ({
+          conversations: state.conversations.map((item) =>
+            item.id === draftId ? { ...conversation, isDraft: false } : item,
+          ),
+          currentId:
+            state.currentId === draftId ? conversation.id : state.currentId,
+        }));
+      },
+      setConversationMessages: (conversationId, messages) => {
+        set((state) => ({
+          conversations: state.conversations.map((conversation) =>
+            conversation.id === conversationId
+              ? {
+                  ...conversation,
+                  messages,
+                  isDetailLoaded: true,
+                  updatedAt: new Date().toISOString(),
+                }
+              : conversation,
+          ),
+        }));
+      },
+      clearChatProjection: () => {
+        set({
+          conversations: [],
+          currentId: "",
+          isLoadingConversations: false,
+          loadError: "",
+        });
+      },
       createConversation: (title = "新对话", agentId = get().activeAgentId) => {
         const conversation = createConversationDraft(title, agentId);
         set((state) => ({
@@ -72,12 +143,12 @@ export const useChatStore = create<ChatState>()(
       deleteConversation: (id) => {
         set((state) => {
           const conversations = state.conversations.filter((conversation) => conversation.id !== id);
-          const fallback = conversations[0] ?? createConversationDraft("新对话", state.activeAgentId);
+          const fallback = conversations[0];
 
           return {
-            conversations: conversations.length ? conversations : [fallback],
-            currentId: state.currentId === id ? fallback.id : state.currentId,
-            activeAgentId: state.currentId === id ? fallback.agentId : state.activeAgentId,
+            conversations,
+            currentId: state.currentId === id ? fallback?.id || "" : state.currentId,
+            activeAgentId: state.currentId === id ? fallback?.agentId || state.activeAgentId : state.activeAgentId,
           };
         });
       },
@@ -140,12 +211,11 @@ export const useChatStore = create<ChatState>()(
       version: 1,
       migrate: (persistedState) => migratePersistedChatState(persistedState) as ChatState,
       partialize: (state) => ({
-        conversations: state.conversations,
         currentId: state.currentId,
         activeAgentId: state.activeAgentId,
       }),
       onRehydrateStorage: () => (state) => {
-        if (state && !state.currentId) {
+        if (state && !state.conversations.some((item) => item.id === state.currentId)) {
           state.currentId = state.conversations[0]?.id || "";
         }
       },

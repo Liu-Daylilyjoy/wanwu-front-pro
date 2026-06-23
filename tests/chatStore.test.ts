@@ -8,6 +8,8 @@ describe("useChatStore", () => {
       conversations: [],
       currentId: "",
       activeAgentId: "2059844409142284288",
+      isLoadingConversations: false,
+      loadError: "",
     });
   });
 
@@ -60,5 +62,94 @@ describe("useChatStore", () => {
     expect(useChatStore.getState().conversations[0].messages).toEqual([
       { id: "msg_1", role: "user", content: "hello" },
     ]);
+  });
+
+  it("sets backend conversations as the current projection", () => {
+    useChatStore.getState().setConversations([
+      {
+        id: "conv_1",
+        title: "Trip",
+        agentId: "agent_1",
+        messages: [],
+        createdAt: "2026-06-23T00:00:00.000Z",
+        updatedAt: "2026-06-23T00:00:00.000Z",
+      },
+    ]);
+
+    expect(useChatStore.getState().currentId).toBe("conv_1");
+    expect(useChatStore.getState().activeAgentId).toBe("agent_1");
+    expect(useChatStore.getState().conversations[0].title).toBe("Trip");
+  });
+
+  it("creates a local draft conversation before backend creation", () => {
+    const draft = useChatStore.getState().createDraftConversation("agent_1");
+
+    expect(draft.isDraft).toBe(true);
+    expect(useChatStore.getState().currentId).toBe(draft.id);
+    expect(useChatStore.getState().activeAgentId).toBe("agent_1");
+  });
+
+  it("promotes a draft to a backend conversation id", () => {
+    const draft = useChatStore.getState().createDraftConversation("agent_1");
+
+    useChatStore.getState().promoteDraftConversation(draft.id, {
+      id: "conv_backend_1",
+      title: "hello",
+      agentId: "agent_1",
+      messages: [],
+      createdAt: "2026-06-23T00:00:00.000Z",
+      updatedAt: "2026-06-23T00:00:00.000Z",
+    });
+
+    expect(useChatStore.getState().currentId).toBe("conv_backend_1");
+    expect(useChatStore.getState().conversations[0].isDraft).toBe(false);
+  });
+
+  it("replaces detail messages and marks a conversation as loaded", () => {
+    useChatStore.getState().setConversations([
+      {
+        id: "conv_1",
+        title: "Trip",
+        agentId: "agent_1",
+        messages: [],
+        createdAt: "2026-06-23T00:00:00.000Z",
+        updatedAt: "2026-06-23T00:00:00.000Z",
+        isDetailLoaded: false,
+      },
+    ]);
+
+    useChatStore.getState().setConversationMessages("conv_1", [
+      { id: "msg_1", role: "user", content: "hello" },
+    ]);
+
+    expect(useChatStore.getState().conversations[0]).toEqual(
+      expect.objectContaining({
+        isDetailLoaded: true,
+        messages: [{ id: "msg_1", role: "user", content: "hello" }],
+      }),
+    );
+  });
+
+  it("clears the backend projection on logout", () => {
+    useChatStore.getState().setConversations([
+      {
+        id: "conv_1",
+        title: "Trip",
+        agentId: "agent_1",
+        messages: [],
+        createdAt: "2026-06-23T00:00:00.000Z",
+        updatedAt: "2026-06-23T00:00:00.000Z",
+      },
+    ]);
+
+    useChatStore.getState().clearChatProjection();
+
+    expect(useChatStore.getState()).toEqual(
+      expect.objectContaining({
+        conversations: [],
+        currentId: "",
+        loadError: "",
+      }),
+    );
   });
 });
