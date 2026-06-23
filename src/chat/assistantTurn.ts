@@ -42,6 +42,7 @@ export interface AssistantTurnRemoteUpdate {
 
 export interface AssistantTurnRemotePort {
   execute(input: {
+    conversationId: string;
     agentId: string;
     prompt: string;
     attachments: UploadedFile[];
@@ -122,6 +123,7 @@ export function createAssistantTurn({
 
       try {
         await remote.execute({
+          conversationId: input.conversationId,
           agentId: input.agentId,
           prompt,
           attachments,

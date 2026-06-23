@@ -16,7 +16,7 @@ import type { UploadedFile } from "./types";
 const wanwuClient = createWanwuClient();
 const assistantTurn = createAssistantTurn({
   conversation: createChatConversationAdapter(),
-  remote: createWanwuTurnAdapter(wanwuClient),
+  remote: createWanwuTurnAdapter(),
 });
 
 type DialogState = { type: "rename" } | { type: "delete" } | null;

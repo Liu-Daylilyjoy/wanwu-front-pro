@@ -48,6 +48,30 @@ describe("Assistant Turn", () => {
     ]);
   });
 
+  it("passes the backend conversation id to the remote adapter", async () => {
+    const conversation = createMemoryConversationPort();
+    let remoteConversationId = "";
+    const remote: AssistantTurnRemotePort = {
+      async execute({ conversationId, onUpdate }) {
+        remoteConversationId = conversationId;
+        onUpdate({ delta: "answer" });
+      },
+    };
+    const assistantTurn = createAssistantTurn({
+      conversation,
+      remote,
+      createId: createSequentialId(),
+    });
+
+    await assistantTurn.run({
+      conversationId: "conv_backend_1",
+      agentId: "agent_1",
+      prompt: "hello",
+    });
+
+    expect(remoteConversationId).toBe("conv_backend_1");
+  });
+
   it("rejects empty input without writing conversation history", async () => {
     const conversation = createMemoryConversationPort();
     const remote: AssistantTurnRemotePort = {

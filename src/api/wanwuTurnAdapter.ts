@@ -1,50 +1,66 @@
 import {
-  createWanwuClient,
+  extractAssistantDelta,
   extractAssistantTrace,
   extractGeneratedFiles,
   hasInlineToolCallText,
 } from "./agentApi";
+import {
+  streamAssistant as defaultStreamAssistant,
+  toPlatformFileInfo,
+  type StreamAssistantInput,
+  type StreamAssistantOptions,
+} from "./platformApi";
 import type {
   AssistantTurnRemotePort,
   AssistantTurnRemoteUpdate,
 } from "../chat/assistantTurn";
 
-export type WanwuClientLike = Pick<
-  ReturnType<typeof createWanwuClient>,
-  "sendMessage"
->;
+export type StreamAssistantLike = (
+  input: StreamAssistantInput,
+  options?: StreamAssistantOptions,
+) => Promise<unknown>;
 
-export function createWanwuTurnAdapter(
-  client: WanwuClientLike = createWanwuClient(),
-): AssistantTurnRemotePort {
+export interface PlatformStreamDependencies {
+  streamAssistant?: StreamAssistantLike;
+}
+
+export function createWanwuTurnAdapter({
+  streamAssistant: stream = defaultStreamAssistant,
+}: PlatformStreamDependencies = {}): AssistantTurnRemotePort {
   return {
     async execute({
+      conversationId,
       agentId,
       prompt,
       attachments,
       signal,
       onUpdate,
     }) {
-      await client.sendMessage({
-        agentId,
-        prompt,
-        files: attachments,
-        signal,
-        onEvent(event) {
-          const update: AssistantTurnRemoteUpdate = {
-            clearContent: hasInlineToolCallText(readEventText(event)),
-            trace: extractAssistantTrace(event) || undefined,
-            files: extractGeneratedFiles(event),
-          };
+      await stream(
+        {
+          assistantId: agentId,
+          conversationId,
+          prompt,
+          fileInfo: toPlatformFileInfo(attachments),
+        },
+        {
+          signal,
+          onEvent(event) {
+            const delta = extractAssistantDelta(event);
+            if (delta) onUpdate({ delta });
 
-          if (update.clearContent || update.trace || update.files?.length) {
-            onUpdate(update);
-          }
+            const update: AssistantTurnRemoteUpdate = {
+              clearContent: hasInlineToolCallText(readEventText(event)),
+              trace: extractAssistantTrace(event) || undefined,
+              files: extractGeneratedFiles(event),
+            };
+
+            if (update.clearContent || update.trace || update.files?.length) {
+              onUpdate(update);
+            }
+          },
         },
-        onDelta(delta) {
-          onUpdate({ delta });
-        },
-      });
+      );
     },
   };
 }

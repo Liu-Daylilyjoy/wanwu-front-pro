@@ -1,56 +1,50 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
-import {
-  createWanwuTurnAdapter,
-  type WanwuClientLike,
-} from "../src/api/wanwuTurnAdapter";
+import { createWanwuTurnAdapter } from "../src/api/wanwuTurnAdapter";
 import type { AssistantTurnRemoteUpdate } from "../src/chat/assistantTurn";
 
 describe("createWanwuTurnAdapter", () => {
-  it("projects raw callbacks into semantic turn updates", async () => {
+  it("passes backend conversation id and fileInfo to platform stream", async () => {
+    const streamAssistant = vi.fn(async (_request, options) => {
+      await options.onEvent?.({ code: 0, eventType: 0, response: "answer" });
+    });
     const updates: AssistantTurnRemoteUpdate[] = [];
-    const client: WanwuClientLike = {
-      async sendMessage({ onEvent, onDelta }) {
-        onEvent?.({
-          code: 0,
-          eventType: 6,
-          response: "thinking",
-          eventData: {
-            id: "trace_1",
-            name: "智能体思考",
-            status: 1,
-          },
-        });
-        onDelta?.("answer", {
-          code: 0,
-          eventType: 0,
-          response: "answer",
-        });
-      },
-    };
-    const adapter = createWanwuTurnAdapter(client);
+    const adapter = createWanwuTurnAdapter({ streamAssistant });
 
     await adapter.execute({
+      conversationId: "conv_1",
       agentId: "agent_1",
       prompt: "hello",
-      attachments: [],
+      attachments: [
+        {
+          fileName: "draft.pdf",
+          mimeType: "application/pdf",
+          url: "https://cdn.test/draft.pdf",
+          displayUrl: "https://cdn.test/draft.pdf",
+          size: 10,
+        },
+      ],
       signal: new AbortController().signal,
       onUpdate(update) {
         updates.push(update);
       },
     });
 
-    expect(updates).toEqual([
+    expect(streamAssistant).toHaveBeenCalledWith(
       {
-        clearContent: false,
-        trace: expect.objectContaining({
-          id: "trace_1",
-          type: "think",
-          status: "running",
-        }),
-        files: [],
+        assistantId: "agent_1",
+        conversationId: "conv_1",
+        prompt: "hello",
+        fileInfo: [
+          {
+            fileName: "draft.pdf",
+            fileSize: 10,
+            fileUrl: "https://cdn.test/draft.pdf",
+          },
+        ],
       },
-      { delta: "answer" },
-    ]);
+      expect.objectContaining({ signal: expect.any(AbortSignal) }),
+    );
+    expect(updates).toEqual([{ delta: "answer" }]);
   });
 });
