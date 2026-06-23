@@ -1,4 +1,3 @@
-import { DEFAULT_AGENT_ID } from "../config/agents";
 import type {
   AssistantTrace,
   AssistantTraceType,
@@ -7,28 +6,9 @@ import type {
   UploadedFile,
 } from "../types";
 
-export { DEFAULT_AGENT_ID };
-
-export const AGENT_CHAT_API_PATH = "/service/api/openapi/v1/agent/chat";
 export const FILE_UPLOAD_API_PATH = "/service/api/openapi/v1/file/upload/direct";
 
 type FetchLike = typeof fetch;
-
-interface BuildStreamRequestInput {
-  agentId?: string;
-  conversationId?: string;
-  prompt: string;
-  files?: UploadedFile[];
-  clientId?: string;
-  basePath?: string;
-  stream?: boolean;
-}
-
-interface SendMessageInput extends BuildStreamRequestInput {
-  signal?: AbortSignal;
-  onDelta?: (delta: string, event: unknown) => void;
-  onEvent?: (event: unknown) => void;
-}
 
 export function generateId(prefix = "msg") {
   return `${prefix}_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
@@ -76,44 +56,6 @@ export function normalizeUploadedFile(file: UploadedFile) {
 export function isUploadedFileReady(file: UploadedFile) {
   const url = file.url?.trim();
   return Boolean(url && !file.error && !url.startsWith("blob:") && !url.startsWith("data:"));
-}
-
-export function buildStreamRequest({
-  agentId = DEFAULT_AGENT_ID,
-  conversationId,
-  prompt,
-  files = [],
-  basePath = AGENT_CHAT_API_PATH,
-  stream = true,
-}: BuildStreamRequestInput) {
-  const body: {
-    uuid: string;
-    conversation_id?: string;
-    query: string;
-    stream: boolean;
-    file_info?: ReturnType<typeof normalizeUploadedFile>[];
-  } = {
-    uuid: agentId,
-    query: prompt.trim(),
-    stream,
-  };
-
-  if (conversationId) {
-    body.conversation_id = conversationId;
-  }
-
-  const readyFiles = files.filter(isUploadedFileReady);
-  if (readyFiles.length) {
-    body.file_info = readyFiles.slice(0, 1).map(normalizeUploadedFile);
-  }
-
-  return {
-    url: basePath,
-    headers: {
-      "Content-Type": "application/json",
-    },
-    body,
-  };
 }
 
 export function parseSsePayload(payload: unknown) {
@@ -239,52 +181,12 @@ export function getOrCreateClientId(storage = globalThis.localStorage) {
 export function createWanwuClient({
   fetchImpl = globalThis.fetch,
   baseUrl = import.meta.env.VITE_WANWU_API_BASE_URL || "",
-  clientId = getOrCreateClientId(),
 }: {
   fetchImpl?: FetchLike;
   baseUrl?: string;
-  clientId?: string;
 } = {}) {
   if (!fetchImpl) {
     throw new Error("当前环境不支持 fetch，无法调用智能体接口。");
-  }
-
-  async function sendMessage(input: SendMessageInput) {
-    const request = buildStreamRequest({ ...input, clientId });
-    const response = await fetchImpl(`${baseUrl}${request.url}`, {
-      method: "POST",
-      headers: request.headers,
-      body: JSON.stringify(request.body),
-      signal: input.signal,
-    });
-
-    if (!response.ok) {
-      const detail = await safeReadText(response);
-      throw new Error(buildHttpErrorMessage(response.status, detail));
-    }
-
-    const contentType = response.headers?.get?.("content-type") || "";
-    if (request.body.stream) {
-      return readSseStream(response, {
-        onDelta: input.onDelta,
-        onEvent: input.onEvent,
-      });
-    }
-
-    if (contentType.includes("application/json")) {
-      const event = await response.json();
-      input.onEvent?.(event);
-      const errorMessage = extractWanwuError(event);
-      if (errorMessage) throw new Error(errorMessage);
-      const delta = extractAssistantDelta(event);
-      if (delta) input.onDelta?.(delta, event);
-      return event;
-    }
-
-    return readSseStream(response, {
-      onDelta: input.onDelta,
-      onEvent: input.onEvent,
-    });
   }
 
   async function uploadFile(file: File): Promise<UploadedFile> {
@@ -322,7 +224,7 @@ export function createWanwuClient({
     };
   }
 
-  return { sendMessage, uploadFile };
+  return { uploadFile };
 }
 
 export async function readSseStream(
@@ -418,11 +320,11 @@ function emitSseEvent(
 
 export function buildHttpErrorMessage(status: number, detail: string) {
   if (status === 501 && detail.includes("Unsupported method ('POST')")) {
-    return "请求被静态文件服务器拦截了。请使用 npm run dev 启动 Vite 开发服务，让 /service 接口代理到 http://localhost:8081。";
+    return "请求被静态文件服务器拦截了。请使用 npm run dev 启动 Vite 开发服务，让接口代理到后端。";
   }
 
   if (status === 401 || status === 403) {
-    return "智能体接口认证失败。请在本地环境变量 WANWU_API_KEY 中配置 API Key 后重启 npm run dev。";
+    return "接口认证失败。请重新登录后重试。";
   }
 
   return detail || `接口请求失败：HTTP ${status}`;

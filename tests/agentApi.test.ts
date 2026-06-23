@@ -1,9 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 
 import {
-  DEFAULT_AGENT_ID,
   buildHttpErrorMessage,
-  buildStreamRequest,
   buildUserMessage,
   createWanwuClient,
   extractAssistantDelta,
@@ -16,7 +14,6 @@ import {
   stripInlineToolCallsFromText,
   stripTraceMetadataFromText,
 } from "../src/api/agentApi";
-import { CREATIVE_AGENT_ID, RESEARCH_AGENT_ID } from "../src/config/agents";
 
 describe("agentApi", () => {
   it("keeps plain text user messages simple", () => {
@@ -50,84 +47,6 @@ describe("agentApi", () => {
         fileName: "terracotta.png",
       },
     ]);
-  });
-
-  it("targets the documented OpenAPI agent chat endpoint", () => {
-    const request = buildStreamRequest({
-      agentId: DEFAULT_AGENT_ID,
-      conversationId: "conv_1",
-      prompt: "推荐一条文旅路线",
-      files: [
-        {
-          fileName: "route.jpg",
-          mimeType: "image/jpeg",
-          url: "/uploads/route.jpg",
-          displayUrl: "/uploads/route.jpg",
-          size: 2048,
-        },
-      ],
-      clientId: "client_1",
-    });
-
-    expect(request.url).toBe("/service/api/openapi/v1/agent/chat");
-    expect(request.headers).toEqual({ "Content-Type": "application/json" });
-    expect(request.headers).not.toHaveProperty("Authorization");
-    expect(request.body).toEqual({
-      uuid: "2059844409142284288",
-      conversation_id: "conv_1",
-      query: "推荐一条文旅路线",
-      stream: true,
-      file_info: [
-        {
-          fileName: "route.jpg",
-          fileSize: 2048,
-          fileUrl: "/uploads/route.jpg",
-        },
-      ],
-    });
-  });
-
-  it("targets the creative generation agent with image input", () => {
-    const request = buildStreamRequest({
-      agentId: CREATIVE_AGENT_ID,
-      prompt: "generate a cultural creative poster",
-      files: [
-        {
-          fileId: "uploaded-reference.png",
-          fileName: "reference.png",
-          mimeType: "image/png",
-          url: "https://example.test/uploads/reference.png",
-          displayUrl: "blob:reference",
-          size: 4096,
-        },
-      ],
-    });
-
-    expect(request.body).toEqual({
-      uuid: "2059799402406481920",
-      query: "generate a cultural creative poster",
-      stream: true,
-      file_info: [
-        {
-          fileName: "uploaded-reference.png",
-          fileSize: 4096,
-          fileUrl: "https://example.test/uploads/reference.png",
-        },
-      ],
-    });
-  });
-
-  it("targets the research literature agent with the standard chat request", () => {
-    const request = buildStreamRequest({
-      agentId: RESEARCH_AGENT_ID,
-      prompt: "检索近三年心电特征提取相关论文并生成综述",
-    });
-
-    expect(request.body).toEqual({
-      uuid: "2066365063798722560",
-      query: "检索近三年心电特征提取相关论文并生成综述",
-      stream: true,
-    });
   });
 
   it("extracts generated image files from Wanwu responses", () => {
@@ -177,42 +96,6 @@ describe("agentApi", () => {
     });
   });
 
-  it("does not pass browser preview URLs to the backend", () => {
-    const request = buildStreamRequest({
-      conversationId: "conv_1",
-      prompt: "看看这张图",
-      files: [
-        {
-          fileName: "local-preview.jpg",
-          mimeType: "image/jpeg",
-          url: "",
-          displayUrl: "blob:http://localhost/local-preview",
-          size: 2048,
-          error: "上传失败",
-        },
-      ],
-    });
-
-    expect(request.body).toEqual({
-      uuid: DEFAULT_AGENT_ID,
-      conversation_id: "conv_1",
-      query: "看看这张图",
-      stream: true,
-    });
-  });
-
-  it("omits conversation_id when the backend has not created one", () => {
-    const request = buildStreamRequest({
-      prompt: "单轮问答",
-    });
-
-    expect(request.body).toEqual({
-      uuid: DEFAULT_AGENT_ID,
-      query: "单轮问答",
-      stream: true,
-    });
-  });
-
   it("uploads files through the documented OpenAPI file upload API and reads data.files", async () => {
     const fetchImpl = vi.fn().mockResolvedValueOnce({
       ok: true,
@@ -233,7 +116,7 @@ describe("agentApi", () => {
       }),
     });
 
-    const client = createWanwuClient({ fetchImpl, clientId: "client_1", baseUrl: "" });
+    const client = createWanwuClient({ fetchImpl, baseUrl: "" });
     const file = new File([new Uint8Array([1, 2, 3])], "guide.pdf", { type: "application/pdf" });
 
     const uploaded = await client.uploadFile(file);
@@ -250,62 +133,6 @@ describe("agentApi", () => {
     expect(uploaded.url).toBe("http://minio-wanwu:9000/file-upload/file-expire/uploaded-guide.pdf");
     expect(uploaded.displayUrl).toBe("http://minio-wanwu:9000/file-upload/file-expire/uploaded-guide.pdf");
     expect(uploaded.size).toBe(3);
-  });
-
-  it("turns Wanwu business errors into readable request failures", async () => {
-    const fetchImpl = vi.fn().mockResolvedValue({
-      ok: true,
-      headers: new Headers({ "content-type": "application/json" }),
-      json: async () => ({ code: 300009, data: null, message: "获取URL失败" }),
-    });
-
-    const client = createWanwuClient({ fetchImpl, clientId: "client_1", baseUrl: "" });
-
-    await expect(
-      client.sendMessage({
-        conversationId: "conv_1",
-        prompt: "看看这张图",
-        stream: false,
-      }),
-    ).rejects.toThrow("获取URL失败");
-  });
-
-  it("turns streamed Wanwu business errors into readable request failures", async () => {
-    const fetchImpl = vi.fn().mockResolvedValue(
-      new Response('data:{"code":300009,"message":"获取URL失败"}\n\n', {
-        headers: { "content-type": "text/event-stream" },
-      }),
-    );
-
-    const client = createWanwuClient({ fetchImpl, clientId: "client_1", baseUrl: "" });
-
-    await expect(
-      client.sendMessage({
-        prompt: "看看这张图",
-        stream: true,
-      }),
-    ).rejects.toThrow("获取URL失败");
-  });
-
-  it("parses stream responses as SSE even if the content type is JSON", async () => {
-    const fetchImpl = vi.fn().mockResolvedValue(
-      new Response('data:{"code":0,"message":"success","response":"第一段","finish":0}\n\n', {
-        headers: { "content-type": "application/json" },
-      }),
-    );
-
-    const deltas: string[] = [];
-    const client = createWanwuClient({ fetchImpl, clientId: "client_1", baseUrl: "" });
-    const event = await client.sendMessage({
-      prompt: "你好",
-      stream: true,
-      onDelta(delta) {
-        deltas.push(delta);
-      },
-    });
-
-    expect(deltas).toEqual(["第一段"]);
-    expect(event).toEqual({ code: 0, message: "success", response: "第一段", finish: 0 });
   });
 
   it("accepts Wanwu SSE response shapes", () => {
@@ -568,34 +395,15 @@ describe("agentApi", () => {
     expect(event).toEqual({ code: 0, response: "第二段", finish: 1 });
   });
 
-  it("uses relative API URLs so Vite proxy can forward them", async () => {
-    const fetchImpl = vi.fn().mockResolvedValue({
-      ok: true,
-      headers: new Headers({ "content-type": "application/json" }),
-      json: async () => ({ code: 0, response: "ok" }),
-    });
-
-    const client = createWanwuClient({ fetchImpl, clientId: "client_1", baseUrl: "" });
-    await client.sendMessage({
-      conversationId: "conv_1",
-      prompt: "你好",
-      stream: false,
-    });
-
-    expect(fetchImpl).toHaveBeenCalledWith(
-      "/service/api/openapi/v1/agent/chat",
-      expect.objectContaining({ method: "POST" }),
-    );
-  });
-
   it("explains the static-server 501 failure", () => {
     expect(buildHttpErrorMessage(501, "Unsupported method ('POST')")).toContain("npm run dev");
   });
 
-  it("explains missing or invalid API key failures without exposing a key", () => {
+  it("explains auth failures without referencing server-side API keys", () => {
     const message = buildHttpErrorMessage(401, "unauthorized");
 
-    expect(message).toContain("WANWU_API_KEY");
+    expect(message).toContain("认证失败");
+    expect(message).not.toContain("WANWU_API_KEY");
     expect(message).not.toContain("ww-");
   });
 });
