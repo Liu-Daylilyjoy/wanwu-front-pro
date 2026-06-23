@@ -1,12 +1,13 @@
-import { Pencil, Trash2 } from "lucide-react";
+import { LogOut, Pencil, Trash2 } from "lucide-react";
 
 interface ChatHeaderProps {
   agentName: string;
   onRename: () => void;
   onDelete: () => void;
+  onLogout: () => void;
 }
 
-export function ChatHeader({ agentName, onRename, onDelete }: ChatHeaderProps) {
+export function ChatHeader({ agentName, onRename, onDelete, onLogout }: ChatHeaderProps) {
   return (
     <header className="chat-header">
       <div className="title-group">
@@ -18,6 +19,9 @@ export function ChatHeader({ agentName, onRename, onDelete }: ChatHeaderProps) {
         </button>
         <button className="header-icon-button danger" type="button" aria-label="删除" title="删除" onClick={onDelete}>
           <Trash2 aria-hidden="true" />
+        </button>
+        <button className="header-icon-button" type="button" aria-label="退出登录" title="退出登录" onClick={onLogout}>
+          <LogOut aria-hidden="true" />
         </button>
       </div>
     </header>

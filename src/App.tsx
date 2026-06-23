@@ -1,7 +1,15 @@
-import { type FormEvent, useMemo, useRef, useState } from "react";
+import { type FormEvent, useEffect, useMemo, useRef, useState } from "react";
 
 import { createWanwuClient, generateId } from "./api/agentApi";
+import {
+  createPlatformConversation,
+  deletePlatformConversation,
+  getPlatformConversationDetail,
+  listPlatformConversations,
+} from "./api/platformConversationApi";
 import { createWanwuTurnAdapter } from "./api/wanwuTurnAdapter";
+import { AuthGate } from "./auth/AuthGate";
+import { clearAuthState, useAuthStore } from "./auth/authStore";
 import { createAssistantTurn } from "./chat/assistantTurn";
 import { ChatHeader } from "./components/ChatHeader";
 import { Composer } from "./components/Composer";
@@ -22,16 +30,25 @@ const assistantTurn = createAssistantTurn({
 type DialogState = { type: "rename" } | { type: "delete" } | null;
 
 export function App() {
+  return (
+    <AuthGate>
+      <ChatApp />
+    </AuthGate>
+  );
+}
+
+function ChatApp() {
   const {
     conversations,
     currentId,
     activeAgentId,
-    createConversation,
+    createDraftConversation,
     deleteConversation,
     renameConversation,
     selectConversation,
     setActiveAgent,
   } = useChatStore();
+  const { token, orgId } = useAuthStore();
 
   const [input, setInput] = useState("");
   const [files, setFiles] = useState<UploadedFile[]>([]);
@@ -47,6 +64,29 @@ export function App() {
     [conversations, currentId],
   );
   const activeAgent = AGENTS.find((agent) => agent.id === activeAgentId) || AGENTS[0];
+
+  useEffect(() => {
+    if (!token || !orgId) return;
+
+    listPlatformConversations(activeAgentId)
+      .then((items) => {
+        const localProjection = useChatStore
+          .getState()
+          .conversations.filter(
+            (item) => item.isDraft || item.isDetailLoaded || item.messages.length,
+          );
+        const localIds = new Set(localProjection.map((item) => item.id));
+        useChatStore
+          .getState()
+          .setConversations([
+            ...localProjection,
+            ...items.filter((item) => !localIds.has(item.id)),
+          ]);
+      })
+      .catch((error) => {
+        setTurnError(error instanceof Error ? error.message : "加载会话失败");
+      });
+  }, [token, orgId, activeAgentId]);
 
   function openRenameDialog() {
     if (!current) return;
@@ -64,7 +104,7 @@ export function App() {
     setDraftTitle("");
   }
 
-  function handleDialogSubmit(event: FormEvent) {
+  async function handleDialogSubmit(event: FormEvent) {
     event.preventDefault();
     if (!current || !dialog) return;
 
@@ -74,10 +114,43 @@ export function App() {
       if (activeConversationIdRef.current === current.id) {
         assistantTurn.cancel();
       }
-      deleteConversation(current.id);
+      try {
+        if (!current.isDraft) {
+          await deletePlatformConversation(current.id);
+        }
+        deleteConversation(current.id);
+      } catch (error) {
+        setTurnError(error instanceof Error ? error.message : "删除会话失败");
+        return;
+      }
     }
 
     closeDialog();
+  }
+
+  async function handleSelectConversation(id: string) {
+    selectConversation(id);
+    const selected = useChatStore
+      .getState()
+      .conversations.find((item) => item.id === id);
+    if (!selected || selected.isDraft || selected.isDetailLoaded) return;
+
+    try {
+      setTurnError("");
+      const messages = await getPlatformConversationDetail(id);
+      useChatStore.getState().setConversationMessages(id, messages);
+    } catch (error) {
+      setTurnError(error instanceof Error ? error.message : "加载会话详情失败");
+    }
+  }
+
+  function handleLogout() {
+    assistantTurn.cancel();
+    clearAuthState();
+    useChatStore.getState().clearChatProjection();
+    setInput("");
+    setFiles([]);
+    setTurnError("");
   }
 
   async function handleFileSelect(nextFiles: File[]) {
@@ -145,22 +218,50 @@ export function App() {
       return;
     }
 
-    const conversation =
-      current ||
-      createConversation(prompt.slice(0, 24) || "新对话", activeAgentId);
+    let conversation = current;
+    const draftId = conversation?.isDraft ? conversation.id : "";
     const outgoingFiles = files.map((file) => ({ ...file }));
     const previousInput = input;
     const previousFiles = files;
-    const shouldRename = conversation.messages.length === 0 && Boolean(prompt);
     setTurnError("");
     setInput("");
     if (activeAgent.id !== CREATIVE_AGENT_ID) {
       setFiles([]);
     }
     setIsStreaming(true);
-    activeConversationIdRef.current = conversation.id;
 
     try {
+      if (!conversation || conversation.isDraft) {
+        const conversationId = await createPlatformConversation(
+          activeAgent.id,
+          prompt.slice(0, 50) || "New conversation",
+        );
+        const now = new Date().toISOString();
+        const created = {
+          id: conversationId,
+          title: prompt.slice(0, 24) || "New conversation",
+          agentId: activeAgent.id,
+          messages: [],
+          createdAt: now,
+          updatedAt: now,
+          isDraft: false,
+          isDetailLoaded: true,
+        };
+
+        if (draftId) {
+          useChatStore
+            .getState()
+            .promoteDraftConversation(draftId, created);
+        } else {
+          useChatStore
+            .getState()
+            .setConversations([created, ...useChatStore.getState().conversations]);
+        }
+        conversation = created;
+      }
+
+      const shouldRename = conversation.messages.length === 0 && Boolean(prompt);
+      activeConversationIdRef.current = conversation.id;
       const result = await assistantTurn.run({
         conversationId: conversation.id,
         agentId: activeAgent.id,
@@ -180,9 +281,15 @@ export function App() {
       if (shouldRename) {
         renameConversation(conversation.id, prompt.slice(0, 24));
       }
+    } catch (error) {
+      setTurnError(error instanceof Error ? error.message : "发送失败");
+      setInput(previousInput);
+      if (activeAgent.id !== CREATIVE_AGENT_ID) {
+        setFiles(previousFiles);
+      }
     } finally {
       setIsStreaming(false);
-      if (activeConversationIdRef.current === conversation.id) {
+      if (conversation && activeConversationIdRef.current === conversation.id) {
         activeConversationIdRef.current = "";
       }
     }
@@ -194,8 +301,8 @@ export function App() {
         conversations={conversations}
         currentId={current?.id || ""}
         isCollapsed={isSidebarCollapsed}
-        onCreate={() => createConversation("新对话", activeAgentId)}
-        onSelect={selectConversation}
+        onCreate={() => createDraftConversation(activeAgentId)}
+        onSelect={handleSelectConversation}
         onToggle={() => setIsSidebarCollapsed((value) => !value)}
       />
       <main className="chat-main">
@@ -203,6 +310,7 @@ export function App() {
           agentName={activeAgent.name}
           onRename={openRenameDialog}
           onDelete={openDeleteDialog}
+          onLogout={handleLogout}
         />
         {activeAgent.id === CREATIVE_AGENT_ID ? (
           <CreativeWorkspace
